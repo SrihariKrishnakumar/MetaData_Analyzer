@@ -1,0 +1,86 @@
+from pathlib import Path
+import uuid
+
+from flask import abort, current_app, jsonify, render_template, request
+from werkzeug.exceptions import RequestEntityTooLarge
+
+
+ALLOWED_RISK_LEVELS = {
+    "High risk",
+    "Suspicious",
+    "No warning signs found",
+}
+
+
+def placeholder_result(file_type="Unknown", metadata=None, findings=None, risk_level="No warning signs found"):
+    if metadata is None:
+        metadata = {}
+    if findings is None:
+        findings = []
+    if risk_level not in ALLOWED_RISK_LEVELS:
+        risk_level = "No warning signs found"
+
+    return {
+        "file_type": file_type,
+        "metadata": metadata,
+        "findings": findings,
+        "risk_level": risk_level,
+    }
+
+
+def register_routes(app):
+    @app.get("/")
+    def index():
+        return render_template("index.html")
+
+    @app.get("/health")
+    def health():
+        return jsonify({"status": "ok"})
+
+    @app.post("/upload")
+    def upload():
+        uploaded_file = request.files.get("file")
+        if uploaded_file is None or not uploaded_file.filename:
+            return jsonify(placeholder_result(
+                findings=["No file was submitted."],
+                risk_level="Suspicious",
+            )), 400
+
+        destination = Path(current_app.config["UPLOAD_FOLDER"]) / uuid.uuid4().hex
+        size = 0
+
+        try:
+            with destination.open("xb") as target:
+                while True:
+                    chunk = uploaded_file.stream.read(64 * 1024)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > current_app.config["MAX_CONTENT_LENGTH"]:
+                        abort(413)
+                    target.write(chunk)
+
+            return jsonify(placeholder_result(
+                metadata={"size_bytes": size},
+                findings=["Upload received; analysis module not implemented in this step."],
+            ))
+        except RequestEntityTooLarge:
+            raise
+        except Exception:
+            current_app.logger.exception("Failed to process upload")
+            return jsonify(placeholder_result(
+                findings=["The uploaded file could not be processed."],
+                risk_level="Suspicious",
+            )), 500
+        finally:
+            try:
+                destination.unlink(missing_ok=True)
+            except OSError:
+                current_app.logger.exception("Failed to delete temporary upload")
+
+    @app.errorhandler(413)
+    def request_too_large(_error):
+        return jsonify(placeholder_result(
+            findings=["The upload exceeds the maximum allowed size."],
+            risk_level="Suspicious",
+        )), 413

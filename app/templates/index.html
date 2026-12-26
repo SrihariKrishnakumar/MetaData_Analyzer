@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Metadata Analyzer</title>
+</head>
+<body>
+    <main>
+        <h1>Metadata and Hidden-Content Analyzer</h1>
+        <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+            <label for="file">File</label>
+            <input id="file" name="file" type="file">
+            <label for="url">URL</label>
+            <input id="url" name="url" type="url">
+            <button type="submit">Analyze</button>
+        </form>
+    </main>
+</body>
+</html>
