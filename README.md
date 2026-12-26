@@ -6,6 +6,9 @@ Metadata and hidden-content analyzer built with Flask.
 
 - **Flask 3.1.2**: web application framework and HTTP upload handling.
 - **pytest 8.4.2**: test runner used for route and lifecycle coverage.
+- **Pillow 12.1.0**: reads image dimensions and EXIF metadata without executing image content.
+- **pypdf 6.6.0**: safely parses PDF structure and metadata.
+- **defusedxml 0.7.1**: safely parses Office core-property XML and blocks unsafe XML expansion.
 
 ## Install and run locally
 

@@ -1,2 +1,5 @@
 Flask==3.1.2
 pytest==8.4.2
+Pillow==12.1.0
+pypdf==6.6.0
+defusedxml==0.7.1

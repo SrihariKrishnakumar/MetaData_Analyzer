@@ -3,6 +3,9 @@ import uuid
 
 from flask import abort, current_app, jsonify, render_template, request
 from werkzeug.exceptions import RequestEntityTooLarge
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+
+from .analyzers.file_metadata import analyze_file
 
 
 ALLOWED_RISK_LEVELS = {
@@ -60,10 +63,21 @@ def register_routes(app):
                         abort(413)
                     target.write(chunk)
 
-            return jsonify(placeholder_result(
-                metadata={"size_bytes": size},
-                findings=["Upload received; analysis module not implemented in this step."],
-            ))
+            file_data = destination.read_bytes()
+            executor = ThreadPoolExecutor(max_workers=1)
+            future = executor.submit(analyze_file, file_data, uploaded_file.filename)
+            try:
+                result = future.result(timeout=current_app.config["ANALYSIS_TIMEOUT_SECONDS"])
+            except FuturesTimeoutError:
+                result = placeholder_result(
+                    findings=["Analysis timed out."],
+                    risk_level="Suspicious",
+                )
+            finally:
+                executor.shutdown(wait=False, cancel_futures=True)
+                file_data = None
+
+            return jsonify(result)
         except RequestEntityTooLarge:
             raise
         except Exception:
