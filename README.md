@@ -9,6 +9,7 @@ Metadata and hidden-content analyzer built with Flask.
 - **Pillow 12.1.0**: reads image dimensions and EXIF metadata without executing image content.
 - **pypdf 6.6.0**: safely parses PDF structure and metadata.
 - **defusedxml 0.7.1**: safely parses Office core-property XML and blocks unsafe XML expansion.
+- **openpyxl 3.1.5**: reads Excel workbooks in read-only mode without evaluating macros or formulas.
 
 ## Install and run locally
 

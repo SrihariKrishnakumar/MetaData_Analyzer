@@ -5,7 +5,8 @@ from flask import abort, current_app, jsonify, render_template, request
 from werkzeug.exceptions import RequestEntityTooLarge
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
-from .analyzers.file_metadata import analyze_file
+from .analyzers.file_metadata import analyze_file, detect_file_type
+from .analyzers.dataset import analyze_csv, analyze_excel, looks_like_csv
 
 
 ALLOWED_RISK_LEVELS = {
@@ -65,7 +66,14 @@ def register_routes(app):
 
             file_data = destination.read_bytes()
             executor = ThreadPoolExecutor(max_workers=1)
-            future = executor.submit(analyze_file, file_data, uploaded_file.filename)
+            filename = (uploaded_file.filename or "").lower()
+            detected_type = detect_file_type(file_data)
+            if filename.endswith(".csv") or looks_like_csv(file_data):
+                future = executor.submit(analyze_csv, file_data)
+            elif filename.endswith(".xlsx") or detected_type == "Microsoft Excel workbook":
+                future = executor.submit(analyze_excel, file_data)
+            else:
+                future = executor.submit(analyze_file, file_data, uploaded_file.filename)
             try:
                 result = future.result(timeout=current_app.config["ANALYSIS_TIMEOUT_SECONDS"])
             except FuturesTimeoutError:

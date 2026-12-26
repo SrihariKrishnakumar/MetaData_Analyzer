@@ -17,6 +17,10 @@ MAX_IMAGE_PIXELS = 40_000_000
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 
+def detect_file_type(data):
+    return _detect_type(data)
+
+
 def _detect_type(data):
     if data.startswith(b"\xFF\xD8\xFF"):
         return "JPEG image"
