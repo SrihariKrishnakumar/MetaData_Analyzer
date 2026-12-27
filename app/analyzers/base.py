@@ -5,6 +5,7 @@ ALLOWED_RISK_LEVELS = {
     "High risk",
     "Suspicious",
     "No warning signs found",
+    "Unable to assess",
 }
 
 SEVERITY_LEVELS = {"High": 3, "Medium": 2, "Low": 1}
@@ -28,6 +29,7 @@ def common_result(
         "High risk": "High",
         "Suspicious": "Medium",
         "No warning signs found": "Low",
+        "Unable to assess": "Low",
     }[risk_level]
     structured_findings = []
     for finding in findings:

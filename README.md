@@ -20,6 +20,18 @@ PDF checks use pypdf to inspect JavaScript, launch and open actions, and
 embedded files. PDF, JPEG, PNG, GIF, and ZIP files are checked for bytes
 appended after their recognized end marker.
 
+## Website checks
+
+The URL field fetches public HTTP(S) pages without sending cookies or
+credentials. The checker validates DNS results before each request and redirect,
+blocks private, loopback, link-local, and known cloud-metadata addresses, follows
+at most five redirects, reads at most 2 MiB, and applies a ten-second request
+deadline. It parses HTML without executing it and reports page metadata,
+security headers, cookie attributes, external resource domains, and risky forms
+or inline scripts. Network failures are reported as `Unable to assess`, rather
+than as suspicious content. It only reports where the page loads resources
+from; it cannot see where the site's server later sends data.
+
 ## Package purposes
 
 - **Flask 3.1.2**: web application framework and HTTP upload handling.

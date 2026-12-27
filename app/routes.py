@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 from .analyzers.base import common_result
 from .analyzers.file_metadata import analyze_file, detect_file_type
 from .analyzers.dataset import analyze_csv, analyze_excel, looks_like_csv
+from .analyzers.url import analyze_url
 
 
 def placeholder_result(file_type="Unknown", metadata=None, findings=None, risk_level="No warning signs found"):
@@ -51,6 +52,9 @@ def register_routes(app):
     def upload():
         uploaded_file = request.files.get("file")
         if uploaded_file is None or not uploaded_file.filename:
+            submitted_url = request.form.get("url", "").strip()
+            if submitted_url:
+                return jsonify(analyze_url(submitted_url))
             return jsonify(placeholder_result(
                 findings=["No file was submitted."],
                 risk_level="Suspicious",

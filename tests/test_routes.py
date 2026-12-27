@@ -27,6 +27,7 @@ def test_upload_returns_common_structure_and_deletes_file(client, app):
         "High risk",
         "Suspicious",
         "No warning signs found",
+        "Unable to assess",
     }
     assert result["sha256"] == hashlib.sha256(b"test upload").hexdigest()
     assert all(
@@ -73,6 +74,25 @@ def test_xlsx_upload_includes_hidden_content_and_hash(client):
     assert any("embedded VBA macros" in item for item in explanations)
     assert any("hidden sheet" in item for item in explanations)
     assert result["sha256"] == hashlib.sha256(data).hexdigest()
+
+
+def test_upload_accepts_url_without_a_file(client, monkeypatch):
+    monkeypatch.setattr(
+        "app.routes.analyze_url",
+        lambda url: {"file_type": "Website", "metadata": {"requested_url": url}},
+    )
+
+    response = client.post(
+        "/upload",
+        data={"url": "https://example.org/"},
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "file_type": "Website",
+        "metadata": {"requested_url": "https://example.org/"},
+    }
 
 
 def test_upload_rejects_oversized_file(client, app):
