@@ -42,7 +42,7 @@ def test_csv_formula_injection_is_flagged_without_value():
     result = analyze_csv(data)
 
     assert result["metadata"]["formula_injection_cell_count"] == 4
-    assert any("formula injection" in finding.lower() for finding in result["findings"])
+    assert any("formula injection" in finding["explanation"].lower() for finding in result["findings"])
     assert "=2+2" not in str(result)
     assert result["risk_level"] == "Suspicious"
 
@@ -53,7 +53,7 @@ def test_plain_signed_numbers_are_not_formula_injection():
     result = analyze_csv(data)
 
     assert result["metadata"]["formula_injection_cell_count"] == 2
-    assert any("formula injection" in finding.lower() for finding in result["findings"])
+    assert any("formula injection" in finding["explanation"].lower() for finding in result["findings"])
     assert "-5" not in str(result["metadata"]["personal_data_columns"])
     assert "+3.2" not in str(result["metadata"]["personal_data_columns"])
 
@@ -108,7 +108,7 @@ def test_excel_formula_injection_is_flagged(monkeypatch):
     result = analyze_excel(output.getvalue())
 
     assert result["metadata"]["formula_injection_cell_count"] == 2
-    assert any("formula injection" in finding.lower() for finding in result["findings"])
+    assert any("formula injection" in finding["explanation"].lower() for finding in result["findings"])
     assert "=2+2" not in str(result)
     assert result["risk_level"] == "Suspicious"
 
@@ -121,4 +121,4 @@ def test_csv_truncation_is_reported(monkeypatch):
 
     assert result["metadata"]["truncated"] is True
     assert result["metadata"]["rows"] == 2
-    assert any("truncated" in finding.lower() for finding in result["findings"])
+    assert any("truncated" in finding["explanation"].lower() for finding in result["findings"])

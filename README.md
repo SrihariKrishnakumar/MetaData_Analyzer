@@ -2,6 +2,24 @@
 
 Metadata and hidden-content analyzer built with Flask.
 
+## Hidden-content checks
+
+Uploaded files are analyzed in memory; ZIP and Office entries are never extracted
+to disk. Results include a SHA-256 digest and findings with a `severity` and
+plain-English `explanation`. The overall risk level reflects the most severe
+finding.
+
+Within the archive inspection limits, ZIP and Office results list every entry
+with its path and compressed and uncompressed sizes. Inspection stops before
+reading entry contents if an archive has more than 5,000 entries or declares
+more than 1 GiB of uncompressed content. Otherwise, checks flag suspicious
+paths, hidden dot-prefixed entries, executables and scripts, nested archives,
+and per-entry compression ratios over 1000:1. Office checks also look for VBA
+projects, external relationships, embedded objects, and hidden Excel sheets.
+PDF checks use pypdf to inspect JavaScript, launch and open actions, and
+embedded files. PDF, JPEG, PNG, GIF, and ZIP files are checked for bytes
+appended after their recognized end marker.
+
 ## Package purposes
 
 - **Flask 3.1.2**: web application framework and HTTP upload handling.

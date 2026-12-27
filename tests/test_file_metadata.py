@@ -1,7 +1,11 @@
 from io import BytesIO
+import hashlib
+import struct
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image, TiffImagePlugin
+from pypdf import PdfWriter
+from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 
 from app.analyzers.file_metadata import analyze_file
 
@@ -80,6 +84,18 @@ def office_zip_bytes():
     return output.getvalue()
 
 
+def archive_bytes(entries):
+    output = BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        for name, content in entries:
+            archive.writestr(name, content)
+    return output.getvalue()
+
+
+def finding_explanations(result):
+    return [finding["explanation"] for finding in result["findings"]]
+
+
 def test_empty_file_returns_error_structure():
     result = analyze_file(b"", "empty.bin")
 
@@ -87,13 +103,14 @@ def test_empty_file_returns_error_structure():
     assert result["metadata"]["size_bytes"] == 0
     assert result["findings"]
     assert result["risk_level"] == "Suspicious"
+    assert result["sha256"] == hashlib.sha256(b"").hexdigest()
 
 
 def test_renamed_png_with_wrong_extension():
     result = analyze_file(png_bytes(), "photo.jpg")
 
     assert result["file_type"] == "PNG image"
-    assert any("does not match" in finding for finding in result["findings"])
+    assert any("does not match" in finding for finding in finding_explanations(result))
     assert result["risk_level"] == "Suspicious"
 
 
@@ -105,7 +122,7 @@ def test_image_extracts_exif_and_flags_gps():
     assert result["metadata"]["software"] == "TestSoftware"
     assert result["metadata"]["gps"]["latitude"] == 12.582222
     assert result["metadata"]["gps"]["longitude"] == 78.942778
-    assert any("GPS" in finding for finding in result["findings"])
+    assert any("GPS" in finding for finding in finding_explanations(result))
     assert result["risk_level"] == "Suspicious"
 
 
@@ -136,7 +153,7 @@ def test_corrupt_jpeg_returns_clear_error():
     result = analyze_file(b"\xff\xd8\xffbroken-image-data", "corrupt.jpg")
 
     assert result["file_type"] == "JPEG image"
-    assert "could not be parsed" in " ".join(result["findings"])
+    assert "could not be parsed" in " ".join(finding_explanations(result))
     assert result["risk_level"] == "Suspicious"
 
 
@@ -149,5 +166,186 @@ def test_oversized_image_returns_clear_error(monkeypatch):
     result = analyze_file(png_bytes(), "large.png")
 
     assert result["file_type"] == "PNG image"
-    assert "maximum allowed size" in " ".join(result["findings"])
+    assert "maximum allowed size" in " ".join(finding_explanations(result))
     assert result["risk_level"] == "Suspicious"
+
+
+def test_zip_path_traversal_and_hidden_entries_are_listed():
+    data = archive_bytes([
+        ("../outside.txt", b"harmless"),
+        (".private/notes.txt", b"harmless"),
+    ])
+
+    result = analyze_file(data, "sample.zip")
+    explanations = finding_explanations(result)
+
+    assert [entry["path"] for entry in result["metadata"]["archive_entries"]] == [
+        "../outside.txt",
+        ".private/notes.txt",
+    ]
+    assert any("path-traversal" in item for item in explanations)
+    assert any("hidden dot-prefixed" in item for item in explanations)
+    assert result["risk_level"] == "High risk"
+    assert result["sha256"] == hashlib.sha256(data).hexdigest()
+
+
+def test_archive_flags_executables_scripts_and_nested_archives():
+    nested_archive = archive_bytes([("inside.txt", b"harmless")])
+    result = analyze_file(archive_bytes([
+        ("bin/tool.exe", b"not a real executable"),
+        ("scripts/run.ps1", b"not a real script"),
+        ("nested/payload", nested_archive),
+    ]), "sample.zip")
+
+    explanations = finding_explanations(result)
+    assert any("executable or script" in item for item in explanations)
+    assert any("nested archive" in item for item in explanations)
+
+
+def test_docx_fake_vba_entry_is_flagged_as_macros():
+    data = archive_bytes([
+        ("word/document.xml", b"<document />"),
+        ("word/vbaProject.bin", b"harmless placeholder"),
+    ])
+
+    result = analyze_file(data, "sample.docx")
+
+    assert any("embedded VBA macros" in item for item in finding_explanations(result))
+    assert result["risk_level"] == "High risk"
+
+
+def test_office_external_links_embedded_objects_and_hidden_sheets():
+    data = archive_bytes([
+        ("xl/workbook.xml", b"""<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+          <sheets><sheet name="Visible" sheetId="1"/><sheet name="Hidden" sheetId="2" state="hidden"/></sheets>
+        </workbook>"""),
+        ("xl/externalLinks/externalLink1.xml", b"<externalLink />"),
+        ("xl/embeddings/object1.bin", b"harmless placeholder"),
+        ("xl/_rels/workbook.xml.rels", b"""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rId1" Target="https://example.invalid/book.xlsx" TargetMode="External" Type="externalLink"/>
+        </Relationships>"""),
+    ])
+
+    result = analyze_file(data, "sample.xlsx")
+    explanations = finding_explanations(result)
+
+    assert any("external-link data" in item for item in explanations)
+    assert any("embedded objects" in item for item in explanations)
+    assert any("hidden sheet" in item for item in explanations)
+
+
+def test_pdf_javascript_launch_embedded_file_and_open_action_are_flagged():
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    writer.add_js("app.alert('harmless test')")
+    writer._root_object.update({
+        NameObject("/OpenAction"): DictionaryObject({
+            NameObject("/S"): NameObject("/JavaScript"),
+            NameObject("/JS"): TextStringObject("app.alert('harmless test')"),
+        }),
+        NameObject("/TestLaunchAction"): DictionaryObject({
+            NameObject("/S"): NameObject("/Launch"),
+        }),
+        NameObject("/TestEmbeddedFiles"): DictionaryObject({
+            NameObject("/EmbeddedFiles"): DictionaryObject(),
+        }),
+    })
+    output = BytesIO()
+    writer.write(output)
+
+    result = analyze_file(output.getvalue(), "sample.pdf")
+    explanations = finding_explanations(result)
+
+    assert any("JavaScript" in item for item in explanations)
+    assert any("launch action" in item for item in explanations)
+    assert any("embedded file" in item for item in explanations)
+    assert any("automatic open action" in item for item in explanations)
+    assert result["risk_level"] == "High risk"
+
+
+def test_png_appended_bytes_are_detected():
+    data = png_bytes() + b"hidden trailing payload"
+
+    result = analyze_file(data, "image.png")
+
+    assert any("after its IEND" in item for item in finding_explanations(result))
+    assert result["sha256"] == hashlib.sha256(data).hexdigest()
+    assert result["risk_level"] == "Suspicious"
+
+
+def test_tiny_zip_bomb_simulation_is_flagged_without_extraction():
+    payload = b"0" * (2 * 1024 * 1024)
+    data = archive_bytes([("repetitive.txt", payload)])
+
+    assert len(data) < 10_000
+    result = analyze_file(data, "bomb.zip")
+
+    assert any("extreme compression ratio" in item for item in finding_explanations(result))
+    assert result["metadata"]["total_uncompressed_size"] == len(payload)
+    assert result["risk_level"] == "High risk"
+
+
+def test_archive_entry_count_limit_stops_before_reading_members(monkeypatch):
+    data = archive_bytes([
+        (f"entry-{index}.txt", b"")
+        for index in range(5_001)
+    ])
+
+    def fail_if_member_is_opened(*_args, **_kwargs):
+        raise AssertionError("Archive member content was read after the entry limit.")
+
+    monkeypatch.setattr(ZipFile, "open", fail_if_member_is_opened)
+    result = analyze_file(data, "many-entries.zip")
+
+    assert result["risk_level"] == "Suspicious"
+    assert result["metadata"]["archive_entry_count"] == 5_001
+    assert result["metadata"]["archive_inspection_stopped"] is True
+    assert "archive_entries" not in result["metadata"]
+    assert result["findings"][0]["severity"] == "Medium"
+    assert "5,000-entry inspection limit" in result["findings"][0]["explanation"]
+    assert "before reading any entry contents" in result["findings"][0]["explanation"]
+
+
+def test_archive_uncompressed_size_limit_stops_before_reading_members(monkeypatch):
+    archive = bytearray(archive_bytes([("content.txt", b"harmless")]))
+    central_directory = archive.index(b"PK\x01\x02")
+    struct.pack_into("<I", archive, central_directory + 24, 1024 * 1024 * 1024 + 1)
+
+    def fail_if_member_is_opened(*_args, **_kwargs):
+        raise AssertionError("Archive member content was read after the size limit.")
+
+    monkeypatch.setattr(ZipFile, "open", fail_if_member_is_opened)
+    result = analyze_file(bytes(archive), "large-declared-size.zip")
+
+    assert result["risk_level"] == "Suspicious"
+    assert result["metadata"]["archive_entry_count"] == 1
+    assert result["metadata"]["total_uncompressed_size"] == 1024 * 1024 * 1024 + 1
+    assert result["metadata"]["archive_inspection_stopped"] is True
+    assert "archive_entries" not in result["metadata"]
+    assert result["findings"][0]["severity"] == "Medium"
+    assert "more than 1 GiB" in result["findings"][0]["explanation"]
+    assert "before reading any entry contents" in result["findings"][0]["explanation"]
+
+
+def test_pdf_and_jpeg_appended_bytes_are_detected():
+    pdf = minimal_pdf_bytes() + b"hidden"
+    jpeg_output = BytesIO()
+    Image.new("RGB", (2, 2), "white").save(jpeg_output, format="JPEG")
+    clean_jpeg = jpeg_output.getvalue()
+    jpeg = clean_jpeg + b"hidden\xff\xd9"
+
+    pdf_result = analyze_file(pdf, "sample.pdf")
+    jpeg_result = analyze_file(jpeg, "sample.jpg")
+    clean_jpeg_result = analyze_file(clean_jpeg, "clean.jpg")
+
+    assert any("after its final %%EOF" in item for item in finding_explanations(pdf_result))
+    assert any("after its end-of-image" in item for item in finding_explanations(jpeg_result))
+    assert not any("after its end-of-image" in item for item in finding_explanations(clean_jpeg_result))
+
+
+def test_zip_appended_bytes_are_detected():
+    data = archive_bytes([("file.txt", b"content")]) + b"hidden"
+
+    result = analyze_file(data, "sample.zip")
+
+    assert any("after its end-of-central-directory" in item for item in finding_explanations(result))

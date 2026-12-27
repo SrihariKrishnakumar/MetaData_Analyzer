@@ -1,10 +1,13 @@
 import csv
+import hashlib
 import re
 from io import BytesIO, StringIO
+from zipfile import BadZipFile, ZipFile
 
 from openpyxl import load_workbook
 
 from .base import common_result
+from .hidden_content import archive_limit_findings
 
 
 MAX_DATASET_ROWS = 100_000
@@ -227,7 +230,7 @@ def _profile_rows(rows):
     )
 
 
-def analyze_csv(data):
+def _analyze_csv(data):
     if not data:
         return common_result(
             file_type="CSV",
@@ -258,14 +261,32 @@ def analyze_csv(data):
     result["metadata"]["delimiter"] = delimiter
     result["metadata"]["truncated"] = truncated
     if truncated:
-        result["findings"].append(
-            f"The dataset was truncated at {MAX_DATASET_ROWS} data rows; processing was capped."
-        )
+        result["findings"].append({
+            "severity": "Medium",
+            "explanation": (
+                f"The dataset was truncated at {MAX_DATASET_ROWS} data rows; "
+                "processing was capped."
+            ),
+        })
         result["risk_level"] = "Suspicious"
     return result
 
 
-def analyze_excel(data):
+def _analyze_excel(data):
+    try:
+        with ZipFile(BytesIO(data), "r") as archive:
+            limit_findings, limit_metadata = archive_limit_findings(archive.infolist())
+    except (BadZipFile, OSError, RuntimeError):
+        limit_findings = []
+        limit_metadata = {}
+    if limit_findings:
+        return common_result(
+            file_type="Microsoft Excel workbook",
+            metadata=limit_metadata,
+            findings=limit_findings,
+            risk_level="Suspicious",
+        )
+
     try:
         workbook = load_workbook(
             filename=BytesIO(data),
@@ -309,8 +330,24 @@ def analyze_excel(data):
     result["file_type"] = "Microsoft Excel workbook"
     result["metadata"]["truncated"] = truncated
     if truncated:
-        result["findings"].append(
-            f"The dataset was truncated at {MAX_DATASET_ROWS} data rows; processing was capped."
-        )
+        result["findings"].append({
+            "severity": "Medium",
+            "explanation": (
+                f"The dataset was truncated at {MAX_DATASET_ROWS} data rows; "
+                "processing was capped."
+            ),
+        })
         result["risk_level"] = "Suspicious"
+    return result
+
+
+def analyze_csv(data):
+    result = _analyze_csv(data)
+    result["sha256"] = hashlib.sha256(data).hexdigest()
+    return result
+
+
+def analyze_excel(data):
+    result = _analyze_excel(data)
+    result["sha256"] = hashlib.sha256(data).hexdigest()
     return result

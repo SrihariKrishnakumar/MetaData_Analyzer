@@ -1,6 +1,7 @@
 from pathlib import PurePosixPath
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
+import hashlib
 import os
 
 from defusedxml import ElementTree
@@ -8,6 +9,7 @@ from PIL import ExifTags, Image, UnidentifiedImageError
 from pypdf import PdfReader
 
 from .base import common_result
+from .hidden_content import analyze_hidden_content
 
 
 MAX_INDIVIDUAL_MEMBER_SIZE = 10 * 1024 * 1024
@@ -207,25 +209,49 @@ def analyze_file(data, filename=""):
         )
 
     data = bytes(data)
+    sha256 = hashlib.sha256(data).hexdigest()
     if not data:
         return common_result(
             file_type="Empty file",
             metadata={"size_bytes": 0},
             findings=["The file is empty."],
             risk_level="Suspicious",
+            sha256=sha256,
         )
 
     detected_type = _detect_type(data)
     expected_type = _expected_type_for_extension(filename)
     findings = []
+    metadata = {"size_bytes": len(data)}
+
+    try:
+        hidden_findings, hidden_metadata = analyze_hidden_content(data, detected_type)
+        findings.extend(hidden_findings)
+        metadata.update(hidden_metadata)
+    except ValueError as exc:
+        findings.insert(0, str(exc))
+        return common_result(
+            file_type=detected_type,
+            metadata=metadata,
+            findings=findings,
+            risk_level="Suspicious",
+            sha256=sha256,
+        )
+
+    if metadata.get("archive_inspection_stopped"):
+        return common_result(
+            file_type=detected_type,
+            metadata=metadata,
+            findings=findings,
+            risk_level="Suspicious",
+            sha256=sha256,
+        )
 
     if expected_type and detected_type not in (expected_type, "Unknown"):
         findings.append(
             f"File extension does not match the detected file type: "
             f"extension indicates {expected_type}, but magic bytes indicate {detected_type}."
         )
-
-    metadata = {"size_bytes": len(data)}
 
     try:
         if detected_type.endswith("image"):
@@ -247,6 +273,7 @@ def analyze_file(data, filename=""):
             metadata=metadata,
             findings=findings,
             risk_level="Suspicious",
+            sha256=sha256,
         )
 
     risk_level = "Suspicious" if findings else "No warning signs found"
@@ -256,4 +283,5 @@ def analyze_file(data, filename=""):
         metadata=metadata,
         findings=findings,
         risk_level=risk_level,
+        sha256=sha256,
     )
