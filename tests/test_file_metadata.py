@@ -37,6 +37,30 @@ def png_bytes(with_exif=False):
     return output.getvalue()
 
 
+def jpeg_bytes():
+    output = BytesIO()
+    Image.new("RGB", (2, 2), "white").save(output, format="JPEG")
+    return output.getvalue()
+
+
+def samsung_photo_editor_trailer():
+    name = b"PhotoEditor_Re_Edit_Data"
+    tag_header = struct.pack("<HH", 0, 0x0BA1)
+    data_block = (
+        tag_header
+        + struct.pack("<I", len(name))
+        + name
+        + b'{"originalPath":"C:/private/photo.jpg"}'
+    )
+    directory = (
+        b"SEFH"
+        + struct.pack("<II", 101, 1)
+        + tag_header
+        + struct.pack("<II", len(data_block), len(data_block))
+    )
+    return data_block + directory + struct.pack("<I", len(directory)) + b"SEFT"
+
+
 def minimal_pdf_bytes():
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -106,6 +130,15 @@ def test_empty_file_returns_error_structure():
     assert result["sha256"] == hashlib.sha256(b"").hexdigest()
 
 
+def test_unsupported_file_type_is_unable_to_assess():
+    result = analyze_file(b"opaque file content", "unknown.bin")
+
+    assert result["risk_level"] == "Unable to assess"
+    assert result["findings"][0]["severity"] == "Low"
+    assert "not supported" in finding_explanations(result)[0]
+    assert result["sha256"] == hashlib.sha256(b"opaque file content").hexdigest()
+
+
 def test_renamed_png_with_wrong_extension():
     result = analyze_file(png_bytes(), "photo.jpg")
 
@@ -154,7 +187,7 @@ def test_corrupt_jpeg_returns_clear_error():
 
     assert result["file_type"] == "JPEG image"
     assert "could not be parsed" in " ".join(finding_explanations(result))
-    assert result["risk_level"] == "Suspicious"
+    assert result["risk_level"] == "Unable to assess"
 
 
 def test_oversized_image_returns_clear_error(monkeypatch):
@@ -167,7 +200,7 @@ def test_oversized_image_returns_clear_error(monkeypatch):
 
     assert result["file_type"] == "PNG image"
     assert "maximum allowed size" in " ".join(finding_explanations(result))
-    assert result["risk_level"] == "Suspicious"
+    assert result["risk_level"] == "Unable to assess"
 
 
 def test_zip_path_traversal_and_hidden_entries_are_listed():
@@ -271,6 +304,54 @@ def test_png_appended_bytes_are_detected():
     assert any("after its IEND" in item for item in finding_explanations(result))
     assert result["sha256"] == hashlib.sha256(data).hexdigest()
     assert result["risk_level"] == "Suspicious"
+
+
+def test_samsung_photo_editor_trailer_is_a_low_privacy_note_for_png_and_jpeg():
+    private_value = b"C:/private/photo.jpg"
+    trailer = samsung_photo_editor_trailer()
+    note = "Contains phone photo-editor data, which may include file paths and edit history."
+
+    for image, filename in (
+        (png_bytes(), "image.png"),
+        (jpeg_bytes(), "image.jpg"),
+    ):
+        result = analyze_file(image + trailer, filename)
+
+        assert result["findings"] == [{"severity": "Low", "explanation": note}]
+        assert result["risk_level"] == "No warning signs found"
+        assert private_value.decode() not in repr(result)
+
+
+def test_fake_seft_ending_remains_suspicious():
+    for image, filename, marker_description in (
+        (png_bytes(), "image.png", "IEND"),
+        (jpeg_bytes(), "image.jpg", "end-of-image"),
+    ):
+        data = image + b"PhotoEditor_Re_Edit_Data" + b"\0\0SEFT"
+        result = analyze_file(data, filename)
+
+        assert result["findings"][0]["severity"] == "Medium"
+        assert any(marker_description in item for item in finding_explanations(result))
+        assert result["risk_level"] == "Suspicious"
+
+
+def test_samsung_trailer_does_not_hide_extra_data_before_it():
+    extra_data = (
+        b"MZhidden-executable-data",
+        b"PK\x03\x04hidden-zip-data",
+        b"#!/bin/sh\nhidden-script",
+    )
+    for image, filename, marker_description in (
+        (png_bytes(), "image.png", "IEND"),
+        (jpeg_bytes(), "image.jpg", "end-of-image"),
+    ):
+        for extra in extra_data:
+            data = image + extra + samsung_photo_editor_trailer()
+            result = analyze_file(data, filename)
+
+            assert result["findings"][0]["severity"] == "Medium"
+            assert any(marker_description in item for item in finding_explanations(result))
+            assert result["risk_level"] == "Suspicious"
 
 
 def test_tiny_zip_bomb_simulation_is_flagged_without_extraction():

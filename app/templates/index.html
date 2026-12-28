@@ -4,10 +4,17 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Metadata Analyzer</title>
+    <style>
+        body { font: 1rem/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 48rem; padding: 0 1rem; }
+        form { display: grid; gap: 0.75rem; max-width: 32rem; }
+        input, button { font: inherit; padding: 0.5rem; }
+        .limits { border-left: 0.25rem solid #806000; margin-top: 2rem; padding: 0.5rem 1rem; }
+    </style>
 </head>
 <body>
     <main>
         <h1>Metadata and Hidden-Content Analyzer</h1>
+        <p>Analyze a file or a public website URL. Reports are bounded and cannot guarantee that content is safe.</p>
         <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
             <label for="file">File</label>
             <input id="file" name="file" type="file">
@@ -15,6 +22,11 @@
             <input id="url" name="url" type="url">
             <button type="submit">Analyze</button>
         </form>
+        <aside class="limits" aria-label="Analysis limits">
+            Uploads are limited to 20 MiB. Archive inspection stops above 5,000 entries
+            or 1 GiB of declared uncompressed content. Each check has a 30-second
+            request deadline.
+        </aside>
     </main>
 </body>
 </html>

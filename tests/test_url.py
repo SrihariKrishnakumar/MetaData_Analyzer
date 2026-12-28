@@ -185,18 +185,18 @@ def test_resolves_relative_resources_against_the_base_element(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "address,blocked_kind",
+    "address",
     [
-        ("10.1.2.3", "private"),
-        ("127.0.0.1", "loopback"),
-        ("169.254.1.5", "link-local"),
-        ("100.100.100.200", "cloud metadata"),
-        ("fc00::1", "private"),
-        ("::1", "loopback"),
-        ("fe80::1", "link-local"),
+        "10.1.2.3",
+        "127.0.0.1",
+        "169.254.1.5",
+        "100.100.100.200",
+        "fc00::1",
+        "::1",
+        "fe80::1",
     ],
 )
-def test_refuses_blocked_resolved_addresses(monkeypatch, address, blocked_kind):
+def test_refuses_blocked_resolved_addresses(monkeypatch, address):
     install_resolver(monkeypatch, {"blocked.example": [address]})
 
     def fail_if_requested(*_args, **_kwargs):
@@ -205,8 +205,10 @@ def test_refuses_blocked_resolved_addresses(monkeypatch, address, blocked_kind):
     monkeypatch.setattr(url_analyzer, "_request_once", fail_if_requested)
     result = url_analyzer.analyze_url("http://blocked.example/")
 
-    assert result["risk_level"] == "Suspicious"
-    assert blocked_kind in explanations(result)[0]
+    assert result["risk_level"] == "Unable to assess"
+    assert explanations(result)[0] == (
+        "Blocked: this address points to your own computer or network"
+    )
     assert result["metadata"]["scope_note"]
 
 
@@ -217,8 +219,10 @@ def test_refuses_metadata_hostname_without_resolving(monkeypatch):
     monkeypatch.setattr(url_analyzer.socket, "getaddrinfo", fail_if_resolved)
     result = url_analyzer.analyze_url("http://metadata.google.internal/")
 
-    assert result["risk_level"] == "Suspicious"
-    assert "metadata host" in explanations(result)[0]
+    assert result["risk_level"] == "Unable to assess"
+    assert explanations(result)[0] == (
+        "Blocked: this address points to your own computer or network"
+    )
 
 
 def test_rejects_non_http_scheme_before_resolving(monkeypatch):
@@ -228,7 +232,7 @@ def test_rejects_non_http_scheme_before_resolving(monkeypatch):
     monkeypatch.setattr(url_analyzer.socket, "getaddrinfo", fail_if_resolved)
     result = url_analyzer.analyze_url("file:///etc/passwd")
 
-    assert result["risk_level"] == "Suspicious"
+    assert result["risk_level"] == "Unable to assess"
     assert "Only http and https" in explanations(result)[0]
 
 
@@ -239,7 +243,7 @@ def test_rejects_url_credentials_before_resolving(monkeypatch):
     monkeypatch.setattr(url_analyzer.socket, "getaddrinfo", fail_if_resolved)
     result = url_analyzer.analyze_url("https://user:password@site.example/")
 
-    assert result["risk_level"] == "Suspicious"
+    assert result["risk_level"] == "Unable to assess"
     assert "credentials are not allowed" in explanations(result)[0]
 
 
@@ -270,8 +274,10 @@ def test_refuses_hostname_with_mixed_public_and_private_addresses(monkeypatch):
     monkeypatch.setattr(url_analyzer, "_request_once", fail_if_requested)
     result = url_analyzer.analyze_url("http://mixed.example/")
 
-    assert result["risk_level"] == "Suspicious"
-    assert "private address" in explanations(result)[0]
+    assert result["risk_level"] == "Unable to assess"
+    assert explanations(result)[0] == (
+        "Blocked: this address points to your own computer or network"
+    )
 
 
 def test_validates_redirect_destination_before_requesting_it(monkeypatch):
@@ -288,7 +294,10 @@ def test_validates_redirect_destination_before_requesting_it(monkeypatch):
     assert len(requests) == 1
     assert resolved == ["public.example", "private.example"]
     assert "private.example" in result["metadata"]["final_url"]
-    assert "blocked private address" in explanations(result)[0]
+    assert explanations(result)[0] == (
+        "Blocked: this address points to your own computer or network"
+    )
+    assert result["risk_level"] == "Unable to assess"
 
 
 def test_follows_no_more_than_five_redirects(monkeypatch):
@@ -348,7 +357,24 @@ def test_reports_invalid_certificate(monkeypatch):
 
     assert result["metadata"]["https"] is True
     assert result["metadata"]["certificate_valid"] is False
+    assert result["risk_level"] == "Unable to assess"
     assert any("certificate could not be verified" in item for item in explanations(result))
+
+
+def test_missing_security_headers_are_low_advice_not_suspicious(monkeypatch):
+    install_resolver(monkeypatch)
+    install_responses(monkeypatch, [
+        MockResponse(
+            headers=[("Content-Type", "text/html; charset=utf-8")],
+            body=b"<title>Clean page</title>",
+        ),
+    ])
+
+    result = url_analyzer.analyze_url("https://site.example/")
+
+    assert result["risk_level"] == "No warning signs found"
+    assert len(result["findings"]) == len(SECURITY_HEADERS)
+    assert {finding["severity"] for finding in result["findings"]} == {"Low"}
 
 
 def test_verified_fetch_failure_is_not_reported_as_suspicious(monkeypatch):

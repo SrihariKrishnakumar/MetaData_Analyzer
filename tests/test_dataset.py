@@ -122,3 +122,28 @@ def test_csv_truncation_is_reported(monkeypatch):
     assert result["metadata"]["truncated"] is True
     assert result["metadata"]["rows"] == 2
     assert any("truncated" in finding["explanation"].lower() for finding in result["findings"])
+
+
+def test_csv_column_limit_returns_unable_to_assess(monkeypatch):
+    monkeypatch.setattr("app.analyzers.dataset.MAX_DATASET_COLUMNS", 2)
+
+    result = analyze_csv(b"a,b,c\n1,2,3\n")
+
+    assert result["risk_level"] == "Unable to assess"
+    assert result["metadata"]["observed_columns"] == 3
+    assert "column profiling limit" in result["findings"][0]["explanation"]
+
+
+def test_excel_cell_limit_returns_unable_to_assess(monkeypatch):
+    monkeypatch.setattr("app.analyzers.dataset.MAX_DATASET_CELLS", 1)
+    workbook = Workbook()
+    workbook.active.append(["value"])
+    workbook.active.append([1])
+    output = BytesIO()
+    workbook.save(output)
+
+    result = analyze_excel(output.getvalue())
+
+    assert result["risk_level"] == "Unable to assess"
+    assert result["metadata"]["cell_limit"] == 1
+    assert "cell profiling limit" in result["findings"][0]["explanation"]

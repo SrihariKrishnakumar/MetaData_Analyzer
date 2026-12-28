@@ -57,9 +57,10 @@ _DNS_SLOTS = BoundedSemaphore(DNS_WORKERS)
 
 
 class URLValidationError(ValueError):
-    def __init__(self, message, metadata=None):
+    def __init__(self, message, metadata=None, blocked=False):
         super().__init__(message)
         self.metadata = metadata or {}
+        self.blocked = blocked
 
 
 class URLFetchError(Exception):
@@ -196,7 +197,10 @@ def _validated_url(url, deadline):
         or hostname.endswith(".localhost")
         or hostname.endswith(".local")
     ):
-        raise URLValidationError("The URL hostname is blocked as a local or metadata host.")
+        raise URLValidationError(
+            "Blocked: this address points to your own computer or network",
+            blocked=True,
+        )
 
     try:
         literal = ipaddress.ip_address(hostname)
@@ -231,7 +235,8 @@ def _validated_url(url, deadline):
         blocked_reason = _blocked_address_reason(address)
         if blocked_reason:
             raise URLValidationError(
-                f"The URL resolves to a blocked {blocked_reason} address: {address}."
+                "Blocked: this address points to your own computer or network",
+                blocked=True,
             )
 
     display_host = f"[{resolve_hostname}]" if ":" in resolve_hostname else resolve_hostname
@@ -601,11 +606,12 @@ def analyze_url(url):
         final_url = exc.metadata.get("final_url", url)
         if isinstance(final_url, str):
             metadata["https"] = final_url.split(":", 1)[0].casefold() == "https"
+        metadata["fetch_status"] = "blocked" if exc.blocked else "error"
         findings = [{
-            "severity": "Medium",
+            "severity": "Low",
             "explanation": str(exc),
         }]
-        return _result(findings, metadata)
+        return _result(findings, metadata, "Unable to assess")
     except URLFetchError as exc:
         metadata.update(exc.metadata)
         return _fetch_error_result(metadata, str(exc))
@@ -619,7 +625,7 @@ def analyze_url(url):
         return _result([{
             "severity": "High",
             "explanation": "The HTTPS certificate could not be verified; the page was not fetched.",
-        }], metadata)
+        }], metadata, "Unable to assess")
     except TimeoutError:
         return _fetch_error_result(
             metadata,
@@ -652,33 +658,33 @@ def analyze_url(url):
     ]
     metadata["missing_security_headers"] = missing_headers
     findings = [{
-        "severity": "Medium",
+        "severity": "Low",
         "explanation": f"The response is missing the {header} security header.",
     } for header in missing_headers]
 
     if fetched["redirect_limit_reached"]:
         findings.append({
-            "severity": "Medium",
+            "severity": "Low",
             "explanation": f"The page exceeded the limit of {MAX_REDIRECTS} redirects.",
         })
-        return _result(findings, metadata)
+        return _result(findings, metadata, "Unable to assess")
     if fetched["response_too_large"]:
         findings.append({
-            "severity": "Medium",
+            "severity": "Low",
             "explanation": (
                 "The response exceeded or reached the 2 MiB size limit; "
                 "only a bounded portion was read."
             ),
         })
-        return _result(findings, metadata)
+        return _result(findings, metadata, "Unable to assess")
 
     content_encoding = headers.get("content-encoding", "").casefold()
     if content_encoding not in {"", "identity"}:
         findings.append({
-            "severity": "Medium",
+            "severity": "Low",
             "explanation": "The response used an unsupported content encoding and was not parsed.",
         })
-        return _result(findings, metadata)
+        return _result(findings, metadata, "Unable to assess")
 
     page_hostname = urlsplit(fetched["final_url"]).hostname.casefold().rstrip(".")
     parser = _PageParser(

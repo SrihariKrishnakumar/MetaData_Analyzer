@@ -371,40 +371,115 @@ def _jpeg_end_offset(data):
     return None
 
 
-def _trailing_bytes(data, file_type):
+def _png_end_offset(data):
+    position = 8
+    while position + 12 <= len(data):
+        length = struct.unpack(">I", data[position:position + 4])[0]
+        chunk_type = data[position + 4:position + 8]
+        chunk_end = position + 12 + length
+        if chunk_end > len(data):
+            return None
+        if chunk_type == b"IEND":
+            return chunk_end
+        position = chunk_end
+    return None
+
+
+def _valid_samsung_photo_editor_trailer(data, image_end):
+    trailer = data[image_end:]
+    if len(trailer) < 20 or trailer[-4:] != b"SEFT":
+        return False
+
+    directory_length = struct.unpack("<I", trailer[-8:-4])[0]
+    if directory_length < 24 or directory_length >= 0x10000:
+        return False
+    directory_start = len(trailer) - 8 - directory_length
+    if directory_start < 0:
+        return False
+
+    directory = trailer[directory_start:directory_start + directory_length]
+    if directory[:4] != b"SEFH":
+        return False
+    version, count = struct.unpack("<II", directory[4:12])
+    if version != 101 or count == 0 or directory_length != 12 + count * 12:
+        return False
+
+    intervals = []
+    has_photo_editor_data = False
+    for index in range(count):
+        entry_start = 12 + index * 12
+        entry = directory[entry_start:entry_start + 12]
+        if entry[:2] != b"\0\0":
+            return False
+        block_type, block_offset, block_size = struct.unpack("<HII", entry[2:])
+        if block_offset < block_size or block_offset > directory_start or block_size < 8:
+            return False
+        block_start = directory_start - block_offset
+        block_end = block_start + block_size
+        if block_start < 0 or block_end > directory_start:
+            return False
+
+        block = trailer[block_start:block_end]
+        if block[:4] != entry[:4]:
+            return False
+        name_length = struct.unpack("<I", block[4:8])[0]
+        if name_length == 0 or name_length > block_size - 8:
+            return False
+        has_photo_editor_data |= (
+            block_type == 0x0BA1
+            and block[8:8 + name_length] == b"PhotoEditor_Re_Edit_Data"
+        )
+        intervals.append((block_start, block_end))
+
+    position = 0
+    for block_start, block_end in sorted(intervals):
+        if block_start != position:
+            return False
+        position = block_end
+    return position == directory_start and has_photo_editor_data
+
+
+def _trailing_finding(data, file_type):
     if file_type == "PDF":
         marker = b"%%EOF"
         end = data.rfind(marker)
         if end >= 0 and data[end + len(marker):].strip(b"\x00\t\n\f\r "):
-            return "The PDF contains non-whitespace bytes after its final %%EOF marker."
+            return _finding(
+                "Medium",
+                "The PDF contains non-whitespace bytes after its final %%EOF marker.",
+            )
     elif file_type == "JPEG image":
         end = _jpeg_end_offset(data)
         if end is not None and end < len(data):
-            return "The JPEG contains bytes after its end-of-image marker."
+            if _valid_samsung_photo_editor_trailer(data, end):
+                return _finding(
+                    "Low",
+                    "Contains phone photo-editor data, which may include file paths and edit history.",
+                )
+            return _finding("Medium", "The JPEG contains bytes after its end-of-image marker.")
     elif file_type == "PNG image":
-        position = 8
-        while position + 12 <= len(data):
-            length = struct.unpack(">I", data[position:position + 4])[0]
-            chunk_type = data[position + 4:position + 8]
-            chunk_end = position + 12 + length
-            if chunk_end > len(data):
-                break
-            if chunk_type == b"IEND":
-                if chunk_end < len(data):
-                    return "The PNG contains bytes after its IEND end-of-image chunk."
-                break
-            position = chunk_end
+        end = _png_end_offset(data)
+        if end is not None and end < len(data):
+            if _valid_samsung_photo_editor_trailer(data, end):
+                return _finding(
+                    "Low",
+                    "Contains phone photo-editor data, which may include file paths and edit history.",
+                )
+            return _finding("Medium", "The PNG contains bytes after its IEND end-of-image chunk.")
     elif file_type == "GIF image":
         end = data.rfind(b"\x3b")
         if end >= 0 and end + 1 < len(data):
-            return "The GIF contains bytes after its trailer marker."
+            return _finding("Medium", "The GIF contains bytes after its trailer marker.")
     elif file_type == "ZIP archive" or _is_office(file_type):
         end = data.rfind(b"PK\x05\x06")
         if end >= 0 and end + 22 <= len(data):
             comment_length = struct.unpack(">H", data[end + 20:end + 22])[0]
             archive_end = end + 22 + comment_length
             if archive_end <= len(data) and archive_end < len(data):
-                return "The ZIP package contains bytes after its end-of-central-directory record."
+                return _finding(
+                    "Medium",
+                    "The ZIP package contains bytes after its end-of-central-directory record.",
+                )
     return None
 
 
@@ -419,7 +494,7 @@ def analyze_hidden_content(data, file_type):
     elif file_type == "PDF":
         findings.extend(_pdf_findings(data))
 
-    trailing_bytes = _trailing_bytes(data, file_type)
-    if trailing_bytes:
-        findings.append(_finding("Medium", trailing_bytes))
+    trailing_finding = _trailing_finding(data, file_type)
+    if trailing_finding:
+        findings.append(trailing_finding)
     return findings, metadata

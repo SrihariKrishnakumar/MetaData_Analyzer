@@ -11,6 +11,8 @@ from .hidden_content import archive_limit_findings
 
 
 MAX_DATASET_ROWS = 100_000
+MAX_DATASET_COLUMNS = 1_000
+MAX_DATASET_CELLS = 1_000_000
 EMAIL_PATTERN = re.compile(r"(?<![\w.-])[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+", re.I)
 PHONE_PATTERN = re.compile(r"(?<!\d)(?:\+?\d[\d ().-]{7,}\d)(?!\d)")
 NATIONAL_ID_PATTERN = re.compile(r"(?<!\d)(?:\d{3}-\d{2}-\d{4}|\d{9}|\d{12,16})(?!\d)")
@@ -244,17 +246,55 @@ def _analyze_csv(data):
         text = text.replace("\x00", "")
 
     delimiter = _detect_delimiter(text)
+    parsed = []
+    total_cells = 0
+    truncated = False
     try:
-        parsed = list(csv.reader(StringIO(text), delimiter=delimiter))
+        for index, row in enumerate(csv.reader(StringIO(text), delimiter=delimiter)):
+            if len(row) > MAX_DATASET_COLUMNS:
+                return common_result(
+                    file_type="CSV",
+                    metadata={
+                        "column_limit": MAX_DATASET_COLUMNS,
+                        "observed_columns": len(row),
+                    },
+                    findings=[{
+                        "severity": "Low",
+                        "explanation": (
+                            f"The CSV exceeds the {MAX_DATASET_COLUMNS:,}-column "
+                            "profiling limit and could not be fully analyzed."
+                        ),
+                    }],
+                    risk_level="Unable to assess",
+                )
+            if total_cells + len(row) > MAX_DATASET_CELLS:
+                return common_result(
+                    file_type="CSV",
+                    metadata={
+                        "cell_limit": MAX_DATASET_CELLS,
+                        "rows_scanned": len(parsed),
+                    },
+                    findings=[{
+                        "severity": "Low",
+                        "explanation": (
+                            f"The CSV exceeds the {MAX_DATASET_CELLS:,}-cell "
+                            "profiling limit and could not be fully analyzed."
+                        ),
+                    }],
+                    risk_level="Unable to assess",
+                )
+            if index > MAX_DATASET_ROWS:
+                truncated = True
+                break
+            parsed.append(row)
+            total_cells += len(row)
     except csv.Error as exc:
         return common_result(
             file_type="CSV",
             findings=[f"CSV could not be parsed: {exc}"],
-            risk_level="Suspicious",
+            risk_level="Unable to assess",
         )
 
-    truncated = len(parsed) > MAX_DATASET_ROWS + 1
-    parsed = parsed[:MAX_DATASET_ROWS + 1]
     result = _profile_rows(parsed)
     result["file_type"] = "CSV"
     result["metadata"]["encoding"] = encoding
@@ -287,6 +327,7 @@ def _analyze_excel(data):
             risk_level="Suspicious",
         )
 
+    workbook = None
     try:
         workbook = load_workbook(
             filename=BytesIO(data),
@@ -295,7 +336,6 @@ def _analyze_excel(data):
         )
         sheet = workbook.active
         if sheet is None:
-            workbook.close()
             return common_result(
                 file_type="Microsoft Excel workbook",
                 metadata={"rows": 0, "columns": 0, "truncated": False, "column_profiles": {}, "duplicate_rows": 0},
@@ -305,18 +345,65 @@ def _analyze_excel(data):
 
         rows = []
         truncated = False
-        for index, row in enumerate(sheet.iter_rows(values_only=True), start=1):
-            if index > MAX_DATASET_ROWS + 1:
-                truncated = True
-                break
-            rows.append(list(row))
-        workbook.close()
+        total_cells = 0
+        cell_limit_exceeded = False
+        if sheet.max_column and sheet.max_column > MAX_DATASET_COLUMNS:
+            observed_columns = sheet.max_column
+        else:
+            observed_columns = None
+            for index, row in enumerate(sheet.iter_rows(values_only=True), start=1):
+                if len(row) > MAX_DATASET_COLUMNS:
+                    observed_columns = len(row)
+                    break
+                if total_cells + len(row) > MAX_DATASET_CELLS:
+                    cell_limit_exceeded = True
+                    break
+                if index > MAX_DATASET_ROWS + 1:
+                    truncated = True
+                    break
+                rows.append(list(row))
+                total_cells += len(row)
+        if observed_columns is not None:
+            return common_result(
+                file_type="Microsoft Excel workbook",
+                metadata={
+                    "column_limit": MAX_DATASET_COLUMNS,
+                    "observed_columns": observed_columns,
+                },
+                findings=[{
+                    "severity": "Low",
+                    "explanation": (
+                        f"The workbook exceeds the {MAX_DATASET_COLUMNS:,}-column "
+                        "profiling limit and could not be fully analyzed."
+                    ),
+                }],
+                risk_level="Unable to assess",
+            )
+        if cell_limit_exceeded:
+            return common_result(
+                file_type="Microsoft Excel workbook",
+                metadata={
+                    "cell_limit": MAX_DATASET_CELLS,
+                    "rows_scanned": len(rows),
+                },
+                findings=[{
+                    "severity": "Low",
+                    "explanation": (
+                        f"The workbook exceeds the {MAX_DATASET_CELLS:,}-cell "
+                        "profiling limit and could not be fully analyzed."
+                    ),
+                }],
+                risk_level="Unable to assess",
+            )
     except Exception as exc:
         return common_result(
             file_type="Microsoft Excel workbook",
             findings=[f"Excel workbook could not be parsed: {exc.__class__.__name__}"],
-            risk_level="Suspicious",
+            risk_level="Unable to assess",
         )
+    finally:
+        if workbook is not None:
+            workbook.close()
 
     if not rows:
         return common_result(

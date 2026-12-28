@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Analysis results</title>
+    <style>
+        body { font: 1rem/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 56rem; padding: 0 1rem; }
+        .risk { border-left: 0.35rem solid #555; padding: 0.5rem 1rem; }
+        .risk--high { border-color: #a00; }
+        .risk--suspicious { border-color: #b65b00; }
+        .risk--unable { border-color: #806000; }
+        .limits { background: #fff8dc; padding: 0.75rem 1rem; }
+        .finding { margin: 0.75rem 0; }
+        pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Analysis results</h1>
+        <section class="risk risk--{{ report.risk_level|lower|replace(' ', '-') }}" aria-labelledby="risk-heading">
+            <h2 id="risk-heading">Overall assessment</h2>
+            <p>{{ report.risk_level }}</p>
+        </section>
+
+        <section aria-labelledby="findings-heading">
+            <h2 id="findings-heading">Findings</h2>
+            {% if report.findings %}
+                <ul>
+                    {% for finding in report.findings %}
+                        <li class="finding">
+                            <strong>{{ finding.severity }}:</strong>
+                            {{ finding.explanation }}
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p>No findings were reported.</p>
+            {% endif %}
+        </section>
+
+        <aside class="limits" aria-label="Analysis limits">
+            <h2>Limits and scope</h2>
+            <p>{{ report.limits_notice }}</p>
+        </aside>
+
+        <section aria-labelledby="details-heading">
+            <h2 id="details-heading">Details</h2>
+            <dl>
+                <dt>Detected type</dt>
+                <dd>{{ report.file_type }}</dd>
+                <dt>SHA-256</dt>
+                <dd>{{ report.sha256 or "Not applicable" }}</dd>
+            </dl>
+            <h3>Metadata</h3>
+            <pre>{{ report.metadata|tojson(indent=2) }}</pre>
+        </section>
+
+        <p><a href="{{ url_for('index') }}">Analyze another file or URL</a></p>
+    </main>
+</body>
+</html>

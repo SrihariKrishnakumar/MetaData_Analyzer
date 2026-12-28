@@ -2,7 +2,6 @@ from pathlib import PurePosixPath
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 import hashlib
-import os
 
 from defusedxml import ElementTree
 from PIL import ExifTags, Image, UnidentifiedImageError
@@ -205,7 +204,7 @@ def analyze_file(data, filename=""):
     if not isinstance(data, (bytes, bytearray)):
         return common_result(
             findings=["The input was not readable as file bytes."],
-            risk_level="Suspicious",
+            risk_level="Unable to assess",
         )
 
     data = bytes(data)
@@ -234,7 +233,7 @@ def analyze_file(data, filename=""):
             file_type=detected_type,
             metadata=metadata,
             findings=findings,
-            risk_level="Suspicious",
+            risk_level="Unable to assess",
             sha256=sha256,
         )
 
@@ -244,6 +243,19 @@ def analyze_file(data, filename=""):
             metadata=metadata,
             findings=findings,
             risk_level="Suspicious",
+            sha256=sha256,
+        )
+
+    if detected_type == "Unknown":
+        findings.append({
+            "severity": "Low",
+            "explanation": "The file format is not supported for content analysis.",
+        })
+        return common_result(
+            file_type=detected_type,
+            metadata=metadata,
+            findings=findings,
+            risk_level="Unable to assess",
             sha256=sha256,
         )
 
@@ -272,7 +284,7 @@ def analyze_file(data, filename=""):
             file_type=detected_type,
             metadata=metadata,
             findings=findings,
-            risk_level="Suspicious",
+            risk_level="Unable to assess",
             sha256=sha256,
         )
 
