@@ -3,30 +3,102 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Metadata Analyzer</title>
-    <style>
-        body { font: 1rem/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 48rem; padding: 0 1rem; }
-        form { display: grid; gap: 0.75rem; max-width: 32rem; }
-        input, button { font: inherit; padding: 0.5rem; }
-        .limits { border-left: 0.25rem solid #806000; margin-top: 2rem; padding: 0.5rem 1rem; }
-    </style>
+    <meta name="theme-color" content="#f5f6fb">
+    <title>Metadata Analyzer — See what’s inside</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
 </head>
 <body>
-    <main>
-        <h1>Metadata and Hidden-Content Analyzer</h1>
-        <p>Analyze a file or a public website URL. Reports are bounded and cannot guarantee that content is safe.</p>
-        <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
-            <label for="file">File</label>
-            <input id="file" name="file" type="file">
-            <label for="url">URL</label>
-            <input id="url" name="url" type="url">
-            <button type="submit">Analyze</button>
-        </form>
-        <aside class="limits" aria-label="Analysis limits">
-            Uploads are limited to 20 MiB. Archive inspection stops above 5,000 entries
-            or 1 GiB of declared uncompressed content. Each check has a 30-second
-            request deadline.
-        </aside>
-    </main>
+    <div class="page-shell">
+        <header class="site-header">
+            <a class="brand" href="{{ url_for('index') }}" aria-label="Metadata Analyzer home">
+                <span class="brand-mark" aria-hidden="true">M</span>
+                <span>Metadata<span class="brand-light"> Analyzer</span></span>
+            </a>
+            <span class="header-note"><span class="status-dot" aria-hidden="true"></span> Private by design</span>
+        </header>
+
+        <main>
+            <section class="hero" aria-labelledby="hero-title">
+                <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> A clearer view of your digital footprint</p>
+                <h1 id="hero-title">Know what’s hiding <span>in your files.</span></h1>
+                <p class="hero-copy">Check files and websites for metadata, hidden content, and potential warning signs — all in one simple report.</p>
+            </section>
+
+            <section class="analyzer-card" aria-label="Choose what to analyze">
+                <div class="tab-list" role="tablist" aria-label="Analysis type">
+                    <button class="tab-button is-active" id="file-tab" type="button" role="tab"
+                            aria-selected="true" aria-controls="file-panel" data-tab="file-panel">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.75h7l5 5v11.5H7a2 2 0 0 1-2-2v-12a2.5 2.5 0 0 1 2-2.5Z"/><path d="M14 3.75v5h5M9 13h6M9 16.5h6"/></svg>
+                        Check a file
+                    </button>
+                    <button class="tab-button" id="website-tab" type="button" role="tab"
+                            aria-selected="false" aria-controls="website-panel" data-tab="website-panel" tabindex="-1">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M3.9 12h16.2M12 3.75a12.7 12.7 0 0 1 0 16.5 12.7 12.7 0 0 1 0-16.5Z"/></svg>
+                        Check a website
+                    </button>
+                </div>
+
+                <div class="tab-panel" id="file-panel" role="tabpanel" aria-labelledby="file-tab">
+                    <div class="form-intro">
+                        <span class="step-label">01 / FILE CHECK</span>
+                        <h2>Drop in a file to get started</h2>
+                        <p>We’ll look for metadata and content that may not be obvious at first glance.</p>
+                    </div>
+                    <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+                        <label class="drop-zone" id="drop-zone" for="file-upload">
+                            <input class="visually-hidden" id="file-upload" name="file" type="file" required>
+                            <span class="upload-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24"><path d="M12 15.5v-10m0 0L8 9.5m4-4 4 4"/><path d="M5.5 14.5v4a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-4"/></svg>
+                            </span>
+                            <span class="drop-title">Choose a file <span>or drag it here</span></span>
+                            <span class="drop-hint" id="file-status" aria-live="polite">Maximum file size: 20 MiB</span>
+                        </label>
+                        <button class="button button-primary" type="submit">
+                            Analyze file
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                        </button>
+                    </form>
+                </div>
+
+                <div class="tab-panel" id="website-panel" role="tabpanel" aria-labelledby="website-tab" hidden>
+                    <div class="form-intro">
+                        <span class="step-label">02 / WEBSITE CHECK</span>
+                        <h2>Check a public website</h2>
+                        <p>Review page signals, links, and privacy-related details before you browse.</p>
+                    </div>
+                    <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+                        <label class="field-label" for="website-url">Website address</label>
+                        <div class="url-field">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M3.9 12h16.2M12 3.75a12.7 12.7 0 0 1 0 16.5 12.7 12.7 0 0 1 0-16.5Z"/></svg>
+                            <input id="website-url" name="url" type="url" placeholder="https://example.com" autocomplete="url" required>
+                        </div>
+                        <p class="field-hint">Only public websites can be checked. Private and local network addresses are blocked.</p>
+                        <button class="button button-primary" type="submit">
+                            Analyze website
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                        </button>
+                    </form>
+                </div>
+
+                <div class="card-footnote">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 19 6v5.2c0 4.1-2.8 7.6-7 9.3-4.2-1.7-7-5.2-7-9.3V6l7-2.5Z"/><path d="m9.2 11.8 1.8 1.8 3.8-4"/></svg>
+                    Files are analyzed in memory and aren’t saved.
+                </div>
+            </section>
+
+            <aside class="limits limits-home" aria-label="Analysis limits">
+                <span class="limits-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5m0-8h.01"/></svg>
+                </span>
+                <span><strong>A note on scope</strong> Uploads are limited to 20 MiB. Archive inspection stops above 5,000 entries or 1 GiB of declared uncompressed content. Each check has a 30-second request deadline.</span>
+            </aside>
+        </main>
+
+        <footer class="site-footer">
+            <span>Metadata Analyzer</span>
+            <span>Make informed decisions about what you share.</span>
+        </footer>
+    </div>
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </body>
 </html>

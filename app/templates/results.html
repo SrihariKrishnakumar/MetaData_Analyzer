@@ -3,60 +3,117 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Analysis results</title>
-    <style>
-        body { font: 1rem/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 56rem; padding: 0 1rem; }
-        .risk { border-left: 0.35rem solid #555; padding: 0.5rem 1rem; }
-        .risk--high { border-color: #a00; }
-        .risk--suspicious { border-color: #b65b00; }
-        .risk--unable { border-color: #806000; }
-        .limits { background: #fff8dc; padding: 0.75rem 1rem; }
-        .finding { margin: 0.75rem 0; }
-        pre { overflow-wrap: anywhere; white-space: pre-wrap; }
-    </style>
+    <meta name="theme-color" content="#f5f6fb">
+    <title>Analysis results — Metadata Analyzer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
 </head>
 <body>
-    <main>
-        <h1>Analysis results</h1>
-        <section class="risk risk--{{ report.risk_level|lower|replace(' ', '-') }}" aria-labelledby="risk-heading">
-            <h2 id="risk-heading">Overall assessment</h2>
-            <p>{{ report.risk_level }}</p>
-        </section>
+    <div class="page-shell results-shell">
+        <header class="site-header">
+            <a class="brand" href="{{ url_for('index') }}" aria-label="Metadata Analyzer home">
+                <span class="brand-mark" aria-hidden="true">M</span>
+                <span>Metadata<span class="brand-light"> Analyzer</span></span>
+            </a>
+            <a class="header-link" href="{{ url_for('index') }}">Start a new check <span aria-hidden="true">↗</span></a>
+        </header>
 
-        <section aria-labelledby="findings-heading">
-            <h2 id="findings-heading">Findings</h2>
-            {% if report.findings %}
-                <ul>
-                    {% for finding in report.findings %}
-                        <li class="finding">
-                            <strong>{{ finding.severity }}:</strong>
-                            {{ finding.explanation }}
-                        </li>
-                    {% endfor %}
-                </ul>
+        <main>
+            <div class="results-heading">
+                <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> YOUR ANALYSIS</p>
+                <h1>Here’s what we found.</h1>
+                <p>A quick overview of the signals detected in your submission.</p>
+            </div>
+
+            {% if report.risk_level == "No warning signs found" %}
+                {% set risk_class = "risk--clear" %}
+                {% set risk_icon = "✓" %}
+            {% elif report.risk_level == "Suspicious" %}
+                {% set risk_class = "risk--suspicious" %}
+                {% set risk_icon = "!" %}
+            {% elif report.risk_level == "High risk" %}
+                {% set risk_class = "risk--high" %}
+                {% set risk_icon = "!" %}
             {% else %}
-                <p>No findings were reported.</p>
+                {% set risk_class = "risk--unable" %}
+                {% set risk_icon = "?" %}
             {% endif %}
-        </section>
+            <section class="risk-card {{ risk_class }}" aria-labelledby="risk-heading">
+                <span class="risk-icon" aria-hidden="true">{{ risk_icon }}</span>
+                <div>
+                    <p class="risk-label">Overall assessment</p>
+                    <h2 id="risk-heading">{{ report.risk_level }}</h2>
+                </div>
+                <span class="risk-caption">Based on the signals found in this check</span>
+            </section>
 
-        <aside class="limits" aria-label="Analysis limits">
-            <h2>Limits and scope</h2>
-            <p>{{ report.limits_notice }}</p>
-        </aside>
+            <section class="report-section" aria-labelledby="findings-heading">
+                <div class="section-heading">
+                    <div>
+                        <p class="step-label">THE DETAILS</p>
+                        <h2 id="findings-heading">Findings</h2>
+                    </div>
+                    <span class="finding-count">{{ report.findings|length }} {{ "finding" if report.findings|length == 1 else "findings" }}</span>
+                </div>
+                {% if report.findings %}
+                    <ul class="finding-list">
+                        {% for finding in report.findings %}
+                            <li class="finding-card">
+                                <span class="severity-badge severity--{{ finding.severity|lower }}">{{ finding.severity }}:</span>
+                                <p>{{ finding.explanation }}</p>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <div class="empty-findings">
+                        <span class="empty-check" aria-hidden="true">✓</span>
+                        <p>No findings were reported for this check.</p>
+                    </div>
+                {% endif %}
+            </section>
 
-        <section aria-labelledby="details-heading">
-            <h2 id="details-heading">Details</h2>
-            <dl>
-                <dt>Detected type</dt>
-                <dd>{{ report.file_type }}</dd>
-                <dt>SHA-256</dt>
-                <dd>{{ report.sha256 or "Not applicable" }}</dd>
-            </dl>
-            <h3>Metadata</h3>
-            <pre>{{ report.metadata|tojson(indent=2) }}</pre>
-        </section>
+            <aside class="limits limits-results" aria-label="Analysis limits">
+                <span class="limits-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5m0-8h.01"/></svg>
+                </span>
+                <div>
+                    <strong>Limits and scope</strong>
+                    <p>{{ report.limits_notice }}</p>
+                </div>
+            </aside>
 
-        <p><a href="{{ url_for('index') }}">Analyze another file or URL</a></p>
-    </main>
+            <section class="details-card" aria-labelledby="details-heading">
+                <div class="section-heading">
+                    <div>
+                        <p class="step-label">REPORT INFO</p>
+                        <h2 id="details-heading">Details</h2>
+                    </div>
+                </div>
+                <dl class="report-details">
+                    <div>
+                        <dt>Detected type</dt>
+                        <dd>{{ report.file_type }}</dd>
+                    </div>
+                    <div>
+                        <dt>SHA-256</dt>
+                        <dd class="hash-value">{{ report.sha256 or "Not applicable" }}</dd>
+                    </div>
+                </dl>
+                <details class="metadata-details">
+                    <summary>View extracted metadata</summary>
+                    <pre>{{ report.metadata|tojson(indent=2) }}</pre>
+                </details>
+            </section>
+
+            <a class="button button-secondary" href="{{ url_for('index') }}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6"/></svg>
+                Analyze another file or website
+            </a>
+        </main>
+
+        <footer class="site-footer">
+            <span>Metadata Analyzer</span>
+            <span>Make informed decisions about what you share.</span>
+        </footer>
+    </div>
 </body>
 </html>
