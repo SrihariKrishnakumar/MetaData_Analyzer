@@ -235,6 +235,44 @@ def test_archive_flags_executables_scripts_and_nested_archives():
     assert any("nested archive" in item for item in explanations)
 
 
+def test_valid_nested_3mf_is_reported_as_low_partial_check():
+    model = archive_bytes([
+        ("[Content_Types].xml", b'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
+        ("3D/3dmodel.model", b'<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"></model>'),
+    ])
+
+    result = analyze_file(archive_bytes([
+        ("Models/cube.3mf", model),
+    ]), "sample.zip")
+
+    explanations = finding_explanations(result)
+    assert any("3D model file" in item for item in explanations)
+    assert any("only partly checked" in item for item in explanations)
+    assert result["risk_level"] == "No warning signs found"
+    assert result["metadata"]["3mf_entries"] == [
+        "[Content_Types].xml",
+        "3D/3dmodel.model",
+    ]
+    assert not any("nested archive" in item for item in explanations)
+
+
+def test_fake_nested_3mf_containing_script_is_not_low():
+    fake_model = archive_bytes([
+        ("[Content_Types].xml", b"<Types />"),
+        ("3D/3dmodel.model", b"<model />"),
+        ("scripts/run.ps1", b"Write-Host 'test'"),
+    ])
+
+    result = analyze_file(archive_bytes([
+        ("Models/fake.3mf", fake_model),
+    ]), "sample.zip")
+
+    explanations = finding_explanations(result)
+    assert any("executable or script" in item for item in explanations)
+    assert not any("3D model file" in item for item in explanations)
+    assert result["risk_level"] == "High risk"
+
+
 def test_docx_fake_vba_entry_is_flagged_as_macros():
     data = archive_bytes([
         ("word/document.xml", b"<document />"),

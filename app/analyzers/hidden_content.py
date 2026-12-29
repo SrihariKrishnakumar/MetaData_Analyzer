@@ -177,6 +177,134 @@ def archive_limit_findings(infos):
     return findings, metadata
 
 
+def _inspect_3mf_member(member_bytes, member_name):
+    findings = []
+    try:
+        with ZipFile(BytesIO(member_bytes), "r") as archive:
+            infos = archive.infolist()
+            entry_count = len(infos)
+            total_uncompressed = sum(info.file_size for info in infos)
+
+            if entry_count > MAX_ARCHIVE_ENTRIES:
+                return [
+                    _finding(
+                        "Medium",
+                        f"Nested 3MF entry {member_name!r} contains {entry_count:,} entries, "
+                        f"exceeding the {MAX_ARCHIVE_ENTRIES:,}-entry inspection limit.",
+                    )
+                ], None
+            if total_uncompressed > MAX_TOTAL_UNCOMPRESSED_SIZE:
+                return [
+                    _finding(
+                        "Medium",
+                        f"Nested 3MF entry {member_name!r} declares more than 1 GiB "
+                        "of uncompressed content.",
+                    )
+                ], None
+
+            names = [info.filename for info in infos]
+            normalized_names = {
+                info.filename.replace("\\", "/").casefold(): info
+                for info in infos
+            }
+
+            for info in infos:
+                name = info.filename
+                path = name.replace("\\", "/")
+                parts = _normalized_parts(name)
+                suffix = PurePosixPath(path).suffix.casefold()
+
+                if (
+                    ".." in parts
+                    or path.startswith("/")
+                    or "\\" in name and name.startswith("\\")
+                ):
+                    findings.append(_finding(
+                        "High",
+                        f"Nested 3MF entry {name!r} contains a path-traversal or absolute path name.",
+                    ))
+
+                if suffix in EXECUTABLE_AND_SCRIPT_EXTENSIONS:
+                    findings.append(_finding(
+                        "High",
+                        f"Nested 3MF entry {name!r} appears to be an executable or script.",
+                    ))
+                if suffix in ARCHIVE_EXTENSIONS or suffix == ".3mf":
+                    findings.append(_finding(
+                        "Medium",
+                        f"Nested 3MF entry {name!r} appears to be a further archive.",
+                    ))
+
+                if not info.is_dir() and info.file_size:
+                    try:
+                        with archive.open(info) as member:
+                            prefix = member.read(8)
+                    except (BadZipFile, NotImplementedError, OSError, RuntimeError):
+                        prefix = b""
+                    if prefix.startswith(EXECUTABLE_SIGNATURES):
+                        findings.append(_finding(
+                            "High",
+                            f"Nested 3MF entry {name!r} appears to be an executable or script.",
+                        ))
+                    if prefix.startswith(ARCHIVE_SIGNATURES):
+                        findings.append(_finding(
+                            "Medium",
+                            f"Nested 3MF entry {name!r} appears to be a further archive.",
+                        ))
+
+                    ratio = (
+                        float("inf") if info.compress_size == 0
+                        else info.file_size / info.compress_size
+                    )
+                    if ratio > MAX_COMPRESSION_RATIO:
+                        findings.append(_finding(
+                            "High",
+                            f"Nested 3MF entry {name!r} has an extreme compression ratio "
+                            f"(over {MAX_COMPRESSION_RATIO}:1).",
+                        ))
+
+            content_types_info = normalized_names.get("[content_types].xml")
+            model_info = next(
+                (
+                    info for name, info in normalized_names.items()
+                    if not info.is_dir() and name.endswith(".model")
+                ),
+                None,
+            )
+
+            if content_types_info is not None and content_types_info.file_size <= MAX_OFFICE_XML_SIZE:
+                try:
+                    content_types = archive.read(content_types_info)
+                    ElementTree.fromstring(content_types)
+                except (DefusedXmlException, ElementTree.ParseError, ValueError):
+                    content_types_info = None
+            elif content_types_info is not None:
+                content_types_info = None
+
+            valid_structure = content_types_info is not None and model_info is not None
+            if valid_structure and not findings:
+                return [
+                    _finding(
+                        "Low",
+                        "This is a 3D model file whose contents were only partly checked.",
+                    )
+                ], names
+
+            if not findings:
+                findings.append(_finding(
+                    "Medium",
+                    f"Nested 3MF entry {member_name!r} does not contain a valid 3MF structure.",
+                ))
+            return findings, names
+    except (BadZipFile, OSError, RuntimeError, ValueError):
+        return [
+            _finding(
+                "Medium",
+                f"Nested 3MF entry {member_name!r} is not a readable ZIP package.",
+            )
+        ], None
+
+
 def _archive_analysis(data, file_type):
     findings = []
     metadata = {}
@@ -218,7 +346,38 @@ def _archive_analysis(data, file_type):
 
                 suffix = PurePosixPath(path).suffix.casefold()
                 prefix = b""
-                if not info.is_dir() and info.file_size and (
+                if suffix == ".3mf":
+                    if info.file_size > MAX_TOTAL_UNCOMPRESSED_SIZE:
+                        findings.append(_finding(
+                            "Medium",
+                            f"Archive entry {name!r} contains a 3MF package that exceeds "
+                            "the 1 GiB nested inspection size limit.",
+                        ))
+                    else:
+                        try:
+                            with archive.open(info) as member:
+                                member_bytes = member.read(MAX_TOTAL_UNCOMPRESSED_SIZE + 1)
+                            if len(member_bytes) > MAX_TOTAL_UNCOMPRESSED_SIZE:
+                                findings.append(_finding(
+                                    "Medium",
+                                    f"Archive entry {name!r} contains a 3MF package that exceeds "
+                                    "the 1 GiB nested inspection size limit.",
+                                ))
+                            else:
+                                three_mf_findings, inner_names = _inspect_3mf_member(
+                                    member_bytes,
+                                    name,
+                                )
+                                findings.extend(three_mf_findings)
+                                if inner_names is not None:
+                                    metadata["3mf_entries"] = inner_names
+                        except (BadZipFile, NotImplementedError, OSError, RuntimeError) as exc:
+                            findings.append(_finding(
+                                "Medium",
+                                f"Archive entry {name!r} could not be inspected as a 3MF package "
+                                f"({exc.__class__.__name__}).",
+                            ))
+                elif not info.is_dir() and info.file_size and (
                     suffix not in EXECUTABLE_AND_SCRIPT_EXTENSIONS
                     and suffix not in ARCHIVE_EXTENSIONS
                 ):
