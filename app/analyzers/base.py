@@ -16,7 +16,7 @@ LIMITS_NOTICE = (
     "profiling is capped at 100,000 rows, 1,000 columns, and 1,000,000 cells; "
     "image analysis is capped at 40 million pixels; website checks allow up to "
     "five redirects, 2 MiB of response data, and 10 seconds. A clean result is "
-    "not a guarantee that a file or website is safe."
+    "not a guarantee that a file or website has no hidden risks."
 )
 
 

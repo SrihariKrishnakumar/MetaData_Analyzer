@@ -49,14 +49,52 @@ Requests are rate limited to 10 per IP address per minute in each application
 process. Deployments with multiple workers should enforce a shared rate limit
 at the reverse proxy or gateway as well.
 
+## Trial accounts
+
+Registration requires the invitation code configured with
+`METADATA_ANALYZER_INVITE_CODE`. If it is unset, registration is disabled.
+Passwords must contain at least 12 characters and are stored as Werkzeug
+`scrypt` hashes; plaintext passwords, invitation codes, uploads, and extracted
+metadata are not logged. Repeated failed sign-ins trigger a five-minute
+per-account lockout after five failures. Sign-in requests are limited to 20
+per IP per minute, and invitation attempts to five per IP per minute, in each
+application process.
+
+All state-changing forms, including uploads and sign-out, require a
+session-backed CSRF token. Sessions use Secure, HttpOnly, SameSite=Lax cookies
+and expire after 30 minutes. The SQLite database stores account credentials
+and lockout counters only. Analysis reports are returned to the signed-in user
+and are not stored or shared between accounts.
+API clients must keep the session cookie and send the CSRF token in the
+`X-CSRF-Token` header for every POST request.
+
+Serve the application over HTTPS so browsers send the Secure session cookie.
+The login lockout is account-based; keep the invitation private and provision
+access only through out-of-band invitations.
+
+Copy the variable names from [.env.example](./.env.example) into your process
+environment and replace each placeholder with a unique value. The application
+does not load `.env` files automatically. Keep the secret key and invitation
+code out of source control. For example, in PowerShell:
+
+```powershell
+$env:METADATA_ANALYZER_SECRET_KEY = "<random value of at least 32 bytes>"
+$env:METADATA_ANALYZER_INVITE_CODE = "<private trial invitation>"
+$env:METADATA_ANALYZER_DATABASE = "instance/metadata.sqlite3"
+```
+
+Generate and distribute the invitation code out of band. Do not use the example
+placeholders as real credentials. The secret key is required to start outside
+tests; the invitation code is required for registration.
+
 ## Package purposes
 
 - **Flask 3.1.2**: web application framework and HTTP upload handling.
-- **Werkzeug 3.1.9**: request-size error handling and in-memory upload streams.
+- **Werkzeug 3.1.9**: request-size error handling, in-memory upload streams, and built-in scrypt password hashing.
 - **pytest 8.4.2**: test runner used for route and lifecycle coverage.
 - **Pillow 12.1.0**: reads image dimensions and EXIF metadata without executing image content.
-- **pypdf 6.6.0**: safely parses PDF structure and metadata.
-- **defusedxml 0.7.1**: safely parses Office core-property XML and blocks unsafe XML expansion.
+- **pypdf 6.6.0**: parses PDF structure and metadata.
+- **defusedxml 0.7.1**: parses Office core-property XML while blocking entity-expansion attacks.
 - **openpyxl 3.1.5**: reads Excel workbooks in read-only mode without evaluating macros or formulas.
 
 ## Install and run locally
@@ -70,6 +108,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 $env:FLASK_APP = "app"
 $env:METADATA_ANALYZER_SECRET_KEY = "replace-with-a-random-local-secret"
+$env:METADATA_ANALYZER_INVITE_CODE = "replace-with-a-private-trial-invitation"
 python -m flask run
 ```
 

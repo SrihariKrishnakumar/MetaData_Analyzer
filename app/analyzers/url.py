@@ -1,4 +1,4 @@
-"""Safe, read-only inspection of public web pages."""
+"""Bounded, read-only inspection of public web pages."""
 
 from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError

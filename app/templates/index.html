@@ -14,7 +14,20 @@
                 <span class="brand-mark" aria-hidden="true">M</span>
                 <span>Metadata<span class="brand-light"> Analyzer</span></span>
             </a>
-            <span class="header-note"><span class="status-dot" aria-hidden="true"></span> Private by design</span>
+            {% if g.user %}
+                <div class="header-actions">
+                    <a class="header-link" href="{{ url_for('account') }}">{{ g.user.username }}</a>
+                    <form action="{{ url_for('logout') }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="header-button" type="submit">Sign out</button>
+                    </form>
+                </div>
+            {% else %}
+                <div class="header-actions">
+                    <a class="header-link" href="{{ url_for('login') }}">Sign in</a>
+                    <a class="header-link" href="{{ url_for('register') }}">Create account</a>
+                </div>
+            {% endif %}
         </header>
 
         <main>
@@ -24,6 +37,7 @@
                 <p class="hero-copy">Check files and websites for metadata, hidden content, and potential warning signs — all in one simple report.</p>
             </section>
 
+            {% if g.user %}
             <section class="analyzer-card" aria-label="Choose what to analyze">
                 <div class="tab-list" role="tablist" aria-label="Analysis type">
                     <button class="tab-button is-active" id="file-tab" type="button" role="tab"
@@ -45,6 +59,7 @@
                         <p>We’ll look for metadata and content that may not be obvious at first glance.</p>
                     </div>
                     <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <label class="drop-zone" id="drop-zone" for="file-upload">
                             <input class="visually-hidden" id="file-upload" name="file" type="file" required>
                             <span class="upload-icon" aria-hidden="true">
@@ -67,6 +82,7 @@
                         <p>Review page signals, links, and privacy-related details before you browse.</p>
                     </div>
                     <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <label class="field-label" for="website-url">Website address</label>
                         <div class="url-field">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M3.9 12h16.2M12 3.75a12.7 12.7 0 0 1 0 16.5 12.7 12.7 0 0 1 0-16.5Z"/></svg>
@@ -92,6 +108,16 @@
                 </span>
                 <span><strong>A note on scope</strong> Uploads are limited to 20 MiB. Archive inspection stops above 5,000 entries or 1 GiB of declared uncompressed content. Each check has a 30-second request deadline.</span>
             </aside>
+            {% else %}
+            <section class="auth-card home-auth-card">
+                <h2>Sign in to your private workspace</h2>
+                <p class="auth-copy">Create an account with an invitation code to check files and public websites. Reports are not saved.</p>
+                <div class="auth-actions">
+                    <a class="button button-primary" href="{{ url_for('login') }}">Sign in</a>
+                    <a class="button button-secondary" href="{{ url_for('register') }}">Create an account</a>
+                </div>
+            </section>
+            {% endif %}
         </main>
 
         <footer class="site-footer">

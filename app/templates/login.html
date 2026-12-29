@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in — Metadata Analyzer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+    <div class="page-shell">
+        <header class="site-header">
+            <a class="brand" href="{{ url_for('index') }}" aria-label="Metadata Analyzer home">
+                <span class="brand-mark" aria-hidden="true">M</span>
+                <span>Metadata<span class="brand-light"> Analyzer</span></span>
+            </a>
+        </header>
+        <main class="auth-card">
+            <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> PRIVATE TRIAL</p>
+            <h1>Sign in</h1>
+            <p class="auth-copy">Sign in to your private analysis workspace.</p>
+            {% if message %}<p class="auth-message" role="status">{{ message }}</p>{% endif %}
+            {% if error %}<p class="auth-error" role="alert">{{ error }}</p>{% endif %}
+            <form class="auth-form" action="{{ url_for('login') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="username">Username</label>
+                <input id="username" name="username" type="text" minlength="3" maxlength="64"
+                       autocomplete="username" required>
+                <label for="password">Password</label>
+                <input id="password" name="password" type="password" maxlength="1024"
+                       autocomplete="current-password" required>
+                <button class="button button-primary" type="submit">Sign in</button>
+            </form>
+            <p class="auth-links">Have an invitation? <a href="{{ url_for('register') }}">Create an account</a></p>
+        </main>
+        <footer class="site-footer">
+            <span>Metadata Analyzer</span>
+            <span>Analysis reports are not stored.</span>
+        </footer>
+    </div>
+</body>
+</html>
