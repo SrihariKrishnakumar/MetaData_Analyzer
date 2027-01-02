@@ -1,90 +1,207 @@
-# Metadata Analyzer
-
-Metadata and hidden-content analyzer built with Flask.
-
-## Hidden-content checks
-
-Uploaded files and archive members are inspected in memory; ZIP and Office
-entries are never extracted to disk. Results include a SHA-256 digest for every
-file and findings with a `severity` and plain-English `explanation`. The
-overall level is `High risk`, `Suspicious`, `No warning signs found`, or
-`Unable to assess` when analysis could not be completed.
-
-Within the archive inspection limits, ZIP and Office results list every entry
-with its path and compressed and uncompressed sizes. Inspection stops before
-reading entry contents if an archive has more than 5,000 entries or declares
-more than 1 GiB of uncompressed content. Otherwise, checks flag suspicious
-paths, hidden dot-prefixed entries, executables and scripts, nested archives,
-and per-entry compression ratios over 1000:1. Office checks also look for VBA
-projects, external relationships, embedded objects, and hidden Excel sheets.
-PDF checks use pypdf to inspect JavaScript, launch and open actions, and
-embedded files. PDF, JPEG, PNG, GIF, and ZIP files are checked for bytes
-appended after their recognized end marker. Dataset profiling is capped at
-100,000 rows, 1,000 columns, and 1,000,000 cells; image analysis is capped at
-40 million pixels.
-
-## Website checks
-
-The URL field fetches public HTTP(S) pages without sending cookies or
-credentials. The checker validates DNS results before each request and redirect,
-blocks private, loopback, link-local, and known cloud-metadata addresses, follows
-at most five redirects, reads at most 2 MiB, and applies a ten-second request
-deadline. It parses HTML without executing it and reports page metadata,
-security headers, cookie attributes, external resource domains, and risky forms
-or inline scripts. Missing security headers are Low-severity advice and do not
-by themselves increase the risk level. Blocked local/private addresses and
-fetch failures are reported as `Unable to assess`; blocked addresses use the
-message `Blocked: this address points to your own computer or network`. The
-checker only reports where the page loads resources from; it cannot see where
-the site's server later sends data.
-
-## Reports and request safeguards
-
-The browser form renders a results page with the overall level first, followed
-by findings and analysis details. API clients that request JSON receive the
-same report structure. Reports include a limits notice. Uploads are capped at
-20 MiB; each request has a 30-second deadline, and analyzer work runs in a
-separate process with a 25-second timeout so a stuck parser can be stopped.
-Requests are rate limited to 10 per IP address per minute in each application
-process. Deployments with multiple workers should enforce a shared rate limit
-at the reverse proxy or gateway as well.
-
-## Package purposes
-
-- **Flask 3.1.2**: web application framework and HTTP upload handling.
-- **Werkzeug 3.1.9**: request-size error handling and in-memory upload streams.
-- **pytest 8.4.2**: test runner used for route and lifecycle coverage.
-- **Pillow 12.1.0**: reads image dimensions and EXIF metadata without executing image content.
-- **pypdf 6.6.0**: safely parses PDF structure and metadata.
-- **defusedxml 0.7.1**: safely parses Office core-property XML and blocks unsafe XML expansion.
-- **openpyxl 3.1.5**: reads Excel workbooks in read-only mode without evaluating macros or formulas.
-
-## Install and run locally
-
-Windows PowerShell:
-
+<div align="center">
+ 
+<img src="banner.svg" alt="Metadata Analyzer banner" width="100%">
+ 
+<br>
+ 
+![Flask](https://img.shields.io/badge/Flask-3.1.2-000000?style=for-the-badge&logo=flask)
+![pytest](https://img.shields.io/badge/pytest-8.4.2-0A9EDC?style=for-the-badge&logo=pytest&logoColor=white)
+![Upload limit](https://img.shields.io/badge/Uploads-20_MiB-6f42c1?style=for-the-badge)
+![Debug](https://img.shields.io/badge/Debug-off_by_default-2ea44f?style=for-the-badge)
+ 
+**A Flask app that analyzes metadata and hidden content, then explains its findings in plain English.**
+ 
+[✨ Features](#-what-it-does) • [🚀 Quick start](#-quick-start) • [🔬 File checks](#-file-checks) • [🌐 Website checks](#-website-checks) • [🛡️ Safeguards](#️-built-in-safeguards)
+ 
+</div>
+ 
+---
+ 
+## ✨ What it does
+ 
+| 📁 Inspect files | 🌐 Inspect websites | 📋 Explain results |
+|:---:|:---:|:---:|
+| Finds hidden content in uploads and archives | Checks public pages without executing them | Gives each finding a severity and explanation |
+ 
+```mermaid
+flowchart LR
+    A([📤 Upload a file]) --> C{🔍 Analyzer}
+    B([🔗 Enter a URL]) --> C
+    C --> D[📋 Report]
+    D --> E[Overall level]
+    D --> F[Findings]
+    D --> G[Analysis details]
+```
+ 
+### 🚦 Risk levels
+ 
+| Level | Meaning |
+|---|---|
+| 🔴 **High risk** | The report's high-risk rating |
+| 🟠 **Suspicious** | The report's suspicious rating |
+| 🟢 **No warning signs found** | The checks raised no warning signs |
+| ⚪ **Unable to assess** | Analysis could not be completed |
+ 
+> [!IMPORTANT]
+> "No warning signs found" is not a guarantee of safety. Every report includes a notice about its limits.
+ 
+---
+ 
+## 🚀 Quick start
+ 
+**Windows PowerShell**
+ 
+**1. Create and activate a virtual environment**
+ 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
+```
+ 
+**2. Install dependencies**
+ 
+```powershell
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+```
+ 
+**3. Run the app**
+ 
+```powershell
 $env:FLASK_APP = "app"
 $env:METADATA_ANALYZER_SECRET_KEY = "replace-with-a-random-local-secret"
 python -m flask run
 ```
-
-Debug mode is off by default. To enable it only for local development:
-
+ 
+<details>
+<summary>🐞 <b>Debug mode</b> (local development only)</summary>
+ 
+<br>
+ 
+Debug mode is off by default.
+ 
 ```powershell
 $env:METADATA_ANALYZER_DEBUG = "true"
 python -m flask run --debug
 ```
-
-## Run tests
-
+ 
+</details>
+ 
+---
+ 
+## 🔬 File checks
+ 
+Every file gets a **SHA-256 digest**. ZIP and Office entries are inspected in memory and **never extracted to disk**.
+ 
+| File type | What gets checked |
+|---|---|
+| 🗜️ **ZIP and Office** | Entry paths and sizes, suspicious paths, dot-prefixed entries, executables, scripts, nested archives, compression ratios over 1000:1 |
+| 📊 **Office extras** | VBA projects, external relationships, embedded objects, hidden Excel sheets |
+| 📕 **PDF** | JavaScript, launch and open actions, embedded files |
+| 🧩 **PDF, JPEG, PNG, GIF, ZIP** | Bytes appended after the recognized end marker |
+ 
+<details>
+<summary>📏 <b>Analysis limits</b></summary>
+ 
+<br>
+ 
+| Item | Limit |
+|---|---|
+| Archive entries | 5,000 |
+| Declared uncompressed archive size | 1 GiB |
+| Dataset rows | 100,000 |
+| Dataset columns | 1,000 |
+| Dataset cells | 1,000,000 |
+| Image size | 40 million pixels |
+ 
+Every entry is listed when an archive is within the inspection limits. If it exceeds the entry or size limit, inspection stops before reading entry contents.
+ 
+</details>
+ 
+---
+ 
+## 🌐 Website checks
+ 
+Enter a public HTTP(S) URL. No cookies or credentials are sent, and HTML is parsed **without being executed**.
+ 
+**The report covers:**
+ 
+- 🏷️ Page metadata
+- 🔐 Security headers and cookie attributes
+- 🔗 External resource domains
+- ⚠️ Risky forms and inline scripts
+ 
+**Fetch protections:**
+ 
+| Protection | Behavior |
+|---|---|
+| 🧭 DNS validation | Runs before each request and redirect |
+| 🚫 Blocked addresses | Private, loopback, link-local and known cloud-metadata |
+| ↪️ Redirects | At most 5 |
+| 📦 Page size | Reads at most 2 MiB |
+| ⏱️ Deadline | 10 seconds per request |
+ 
+Blocked addresses and fetch failures are reported as **Unable to assess**. A blocked local or private address shows:
+ 
+```text
+Blocked: this address points to your own computer or network
+```
+ 
+> [!NOTE]
+> Missing security headers are Low-severity advice and do not by themselves raise the risk level.
+ 
+> [!WARNING]
+> The checker reports where a page loads resources from. It cannot see where the site's server later sends data.
+ 
+---
+ 
+## 🛡️ Built-in safeguards
+ 
+| Safeguard | Setting |
+|---|---|
+| 📤 Upload size | 20 MiB maximum |
+| ⏳ Request deadline | 30 seconds |
+| 🧱 Analyzer isolation | Separate process with a 25-second timeout |
+| 🚥 Rate limit | 10 requests per IP per minute, per application process |
+ 
+> [!TIP]
+> Running multiple workers? Also enforce a shared rate limit at your reverse proxy or gateway.
+ 
+**Using it as an API?** Clients that request JSON receive the same report structure as the browser page.
+ 
+---
+ 
+## 📦 Built with
+ 
+| Package | Version | Purpose |
+|---|---|---|
+| **Flask** | 3.1.2 | Web framework and upload handling |
+| **Werkzeug** | 3.1.9 | Request-size errors and in-memory upload streams |
+| **Pillow** | 12.1.0 | Image dimensions and EXIF metadata |
+| **pypdf** | 6.6.0 | PDF structure and metadata parsing |
+| **defusedxml** | 0.7.1 | Safe Office core-property XML parsing |
+| **openpyxl** | 3.1.5 | Read-only Excel reading, without evaluating macros or formulas |
+| **pytest** | 8.4.2 | Route and lifecycle tests |
+ 
+---
+ 
+## 🧪 Run tests
+ 
 ```powershell
 .\.venv\Scripts\python.exe scripts\run_tests.py
 ```
-
-The end-to-end fixtures live under `tests/samples/`. To regenerate them after
-editing `tests/build_samples.py`, run `.\.venv\Scripts\python.exe -m tests.build_samples`.
+ 
+End-to-end fixtures live in `tests/samples/`. After editing `tests/build_samples.py`, regenerate them:
+ 
+```powershell
+.\.venv\Scripts\python.exe -m tests.build_samples
+```
+ 
+---
+ 
+<div align="center">
+ 
+🔍 **Look beneath the surface before you trust a file.**
+ 
+</div>
+ 
